@@ -25,6 +25,15 @@ var defaultOptions = {
 	useRecords: false,
 	mapsAsObjects: true
 };
+export function sameStructureKeys(first, second) {
+	return Array.isArray(first) && Array.isArray(second) && first.length === second.length &&
+		first.every((key, index) => String(key) === String(second[index]));
+}
+
+function isAdditiveKeyExtension(baseKeys, extensionKeys) {
+	return Array.isArray(baseKeys) && Array.isArray(extensionKeys) && baseKeys.length < extensionKeys.length &&
+		baseKeys.every((key, index) => String(key) === String(extensionKeys[index]));
+}
 export class C1Type {}
 export const C1 = new C1Type();
 C1.name = 'MessagePack 0xC1';
@@ -182,15 +191,51 @@ export class Unpackr {
 		}
 		loadedStructures.sharedLength = loadedStructures.length;
 		for (let id in existingStructures || []) {
-			if (id >= 0) {
+			let numericId = Number(id);
+			if (Number.isInteger(numericId) && numericId >= 0) {
 				let structure = loadedStructures[id];
 				let existing = existingStructures[id];
 				if (existing) {
-					if (structure)
-						(loadedStructures.restoreStructures || (loadedStructures.restoreStructures = []))[id] = structure;
-					loadedStructures[id] = existing;
+					if (!structure) {
+						loadedStructures[id] = existing;
+						continue;
+					}
+					if (sameStructureKeys(structure, existing)) {
+						if (existing.read && !structure.read) {
+							structure.read = existing.read;
+							structure.read0 = existing.read0;
+						}
+						if (existing.highByte !== undefined)
+							structure.highByte = existing.highByte;
+						if (existing.isShared)
+							structure.isShared = true;
+						continue;
+					}
+					let loadedIsPrefix = isAdditiveKeyExtension(structure, existing);
+					let existingIsPrefix = isAdditiveKeyExtension(existing, structure);
+					let preferred = structure;
+					let displaced = existing;
+					if (existingIsPrefix || loadedIsPrefix) {
+						preferred = existingIsPrefix ? structure : existing;
+						displaced = existingIsPrefix ? existing : structure;
+					}
+					let restore = loadedStructures.restoreStructures || (loadedStructures.restoreStructures = []);
+					if (!(id in restore))
+						restore[id] = displaced;
+					if (preferred === existing && existing.read && !preferred.read) {
+						preferred.read = existing.read;
+						preferred.read0 = existing.read0;
+					}
+					loadedStructures[id] = preferred;
+					if (preferred === structure && existing.highByte !== undefined)
+						structure.highByte = existing.highByte;
 				}
 			}
+		}
+		for (let id of Object.keys(existingStructures || {})) {
+			let numericId = Number(id);
+			if (Number.isInteger(numericId) && numericId < 0 && loadedStructures[id] === undefined)
+				loadedStructures[id] = existingStructures[id];
 		}
 		return this.structures = loadedStructures;
 	}
@@ -290,6 +335,11 @@ export function read() {
 			if (token < 0x40)
 				return token;
 			else {
+				if (currentUnpackr.getStructures && !currentUnpackr._structureStoreSynced) {
+					currentUnpackr._structureStoreSynced = true;
+					let synchronizedStructures = loadStructures();
+					synchronizedStructures.restoreStructures = null;
+				}
 				let structure = currentStructures[token & 0x3f] ||
 					currentUnpackr.getStructures && loadStructures()[token & 0x3f];
 				if (structure) {

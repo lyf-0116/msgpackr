@@ -1,4 +1,4 @@
-import { Unpackr, mult10, C1Type, typedArrays, addExtension as unpackAddExtension } from './unpack.js';
+import { Unpackr, mult10, C1Type, typedArrays, addExtension as unpackAddExtension, sameStructureKeys } from './unpack.js';
 let textEncoder;
 try {
 	textEncoder = new TextEncoder();
@@ -1396,10 +1396,28 @@ export function addExtension(extension) {
 }
 function prepareStructures(structures, packr) {
 	structures.isCompatible = (existingStructures) => {
-		let compatible = !existingStructures || ((packr.lastNamedStructuresLength || 0) === existingStructures.length);
-		if (!compatible) // we want to merge these existing structures immediately since we already have it and we are in the right transaction
+		if (!existingStructures || (packr.lastNamedStructuresLength || 0) === existingStructures.length)
+			return true;
+		let sharedLength = structures.sharedLength || structures.length;
+		let hasIdCollision = false;
+		for (let i = 0; i < sharedLength; i++) {
+			let localKeys = structures[i];
+			let remoteKeys = existingStructures[i];
+			if (localKeys && remoteKeys && !sameStructureKeys(localKeys, remoteKeys))
+				hasIdCollision = true;
+		}
+		if (hasIdCollision) {
 			packr._mergeStructures(existingStructures);
-		return compatible;
+			return false;
+		}
+		let mergedStructures = packr._mergeStructures(existingStructures, structures);
+		for (let i = 0; i < mergedStructures.length; i++) {
+			if (mergedStructures[i] && (structures[i] === undefined || sameStructureKeys(structures[i], mergedStructures[i])))
+				structures[i] = mergedStructures[i];
+		}
+		structures.sharedLength = Math.max(structures.sharedLength || 0, mergedStructures.sharedLength || mergedStructures.length);
+		structures.transitions = null;
+		return true;
 	};
 	return structures;
 }
