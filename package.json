@@ -24,7 +24,7 @@
     "build": "rollup -c && cpy index.d.ts . --rename=index.d.cts && cpy pack.d.ts . --rename=pack.d.cts && cpy unpack.d.ts . --rename=unpack.d.cts",
     "dry-run": "npm publish --dry-run",
     "prepare": "npm run build",
-    "test": "mocha tests/test**.*js -u tdd --experimental-json-modules"
+    "test": "mocha tests/test**.*js -u tdd --experimental-json-modules && mocha --config unitTests/.mocharc.json"
   },
   "type": "module",
   "exports": {

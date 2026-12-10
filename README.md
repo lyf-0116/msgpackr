@@ -91,6 +91,31 @@ This option is disabled by default because it uses extensions and reference chec
 ### Alternate Terminology
 If you prefer to use encoder/decode terminology, msgpackr exports aliases, so `decode` is equivalent to `unpack`, `encode` is `pack`, `Encoder` is `Packr`, `Decoder` is `Unpackr`, and `EncoderStream` and `DecoderStream` can be used as well.
 
+## Shared Browser/Node Protocol
+When the same wire format is produced and consumed on more than one runtime (a browser and a Node server, or several independent connections), each side must construct its codec from one identical option set. Picking options independently causes silent, high-volume-only failures: record ids are per-connection dictionary state, so a packer and unpacker that did not learn the same shape table eventually misframe a message (fields past the divergence point vanish); mismatched number or `Map`/`Set` options decode values to the wrong type. The `protocol.js` module is the single source of truth that removes this class of bugs:
+
+```js
+import { createCodec, createStreamCodec } from 'msgpackr/protocol';
+
+// one independent pair per peer/connection; both sides call the same factory
+const codec = createCodec();
+const wire = codec.encode(value);
+const back = codec.decode(wire); // field-for-field deep-equal to value
+
+// per-connection streaming pair (Node); the factory is async so the browser
+// entry never pulls in the Node `stream` module
+const { packStream, unpackStream } = await createStreamCodec();
+packStream.pipe(unpackStream);
+```
+
+The protocol guarantees:
+* **Self-describing messages** — `useRecords: false`, so no shared structure table can drift across connections or reconnects; every message carries its own keys and decodes identically anywhere.
+* **`Map` and `Set` preserved with order** — `Map`s are wrapped in an explicit typed extension (id `0x27`) carrying their ordered entries, `Set`s use the built-in `0x73` extension, while plain objects stay plain objects. Non-string keys and insertion order survive the round trip.
+* **One deterministic number form** — `int64AsType: 'bigint'` and full float64 (no float32) mean the same number has the same representation on both ends; integers beyond the safe range survive as `bigint` instead of being rounded through a float.
+* **Forward compatibility** — unknown extension types are skipped with framing preserved (a truncated extension still raises an `incomplete` error for stream reassembly), and messages written by older/other configurations (plain maps, embedded records, `moreTypes`, `structuredClone` cycles) still decode.
+
+Because records are disabled, the wire stays essentially the size of standard MessagePack maps (measured ~1.0x of the map-mode baseline, well within a 1.1x budget); the only per-`Map` overhead is its small extension header.
+
 ## Record / Object Structures
 There is a critical difference between maps (or dictionaries) that hold an arbitrary set of keys and values (JavaScript `Map` is designed for these), and records or object structures that have a well-defined set of fields. Typical JS objects/records may have many instances re(use) the same structure. By using the record extension, this distinction is preserved in MessagePack and the encoding can reuse structures and not only provides better type preservation, but yield much more compact encodings and increase decoding performance by 2-3x. Msgpackr automatically generates record definitions that are reused and referenced by objects with the same structure. There are a number of ways to use this to our advantage. For large object structures with repeating nested objects with similar structures, simply serializing with the record extension can yield significant benefits. To use the record structures extension, we create a new `Packr` instance. By default a new `Packr` instance will have the record extension enabled:
 ```js

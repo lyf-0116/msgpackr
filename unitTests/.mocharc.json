@@ -1,9 +1,12 @@
 {
     "timeout": 0,
     "ui": "bdd",
+    "spec": [
+        "**/*.test.js"
+    ],
     "extension": [
         "js"
     ],
     "recursive": true,
-    "exit": true,
+    "exit": true
 }

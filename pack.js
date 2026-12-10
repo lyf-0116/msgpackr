@@ -4,6 +4,7 @@ try {
 	textEncoder = new TextEncoder();
 } catch (error) {}
 let extensions, extensionClasses;
+let customMapExtension = false;
 const hasNodeBuffer = typeof Buffer !== 'undefined';
 const ByteArrayAllocate = hasNodeBuffer ?
 	function(length) { return Buffer.allocUnsafeSlow(length); } : Uint8Array;
@@ -660,7 +661,7 @@ export class Packr extends Unpackr {
 						writeObject(value);
 					} else if (constructor === Array) {
 						packArray(value);
-					} else if (constructor === Map) {
+					} else if (constructor === Map && (this.mapAsEmptyObject || !customMapExtension)) {
 						if (this.mapAsEmptyObject) target[position++] = 0x80;
 						else {
 							length = value.size;
@@ -1389,6 +1390,8 @@ export function addExtension(extension) {
 			throw new Error('Extension has no pack or write function');
 		if (extension.pack && !extension.type)
 			throw new Error('Extension has no type (numeric code to identify the extension)');
+		if (extension.Class === Map)
+			customMapExtension = true;
 		extensionClasses.unshift(extension.Class);
 		extensions.unshift(extension);
 	}

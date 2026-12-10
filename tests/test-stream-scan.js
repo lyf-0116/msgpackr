@@ -290,11 +290,25 @@ suite('resumable stream structure scan', function () {
 		assert.deepStrictEqual(countedDecode(chunks(bytes, 1)).values, expected);
 	});
 
-	test('unframeable values report the same error as one chunk', async () => {
+	test('unknown extensions are skipped the same way one chunk and fragmented', async () => {
+		// unknown extension types are skipped (forward compatibility), but framing is preserved
 		const unknownExtension = [0x92, 0xa1, 0x61, 0xd4, 0x5f, 0];
+		const expected = new Unpackr().unpack(Buffer.from(unknownExtension));
+		assert.deepStrictEqual(expected, ['a', undefined]);
+		for (let split = 1; split < unknownExtension.length; split++) {
+			assert.deepStrictEqual(
+				countedDecode([Buffer.from(unknownExtension).subarray(0, split), Buffer.from(unknownExtension).subarray(split)]).values,
+				[expected],
+				`split ${split}`
+			);
+		}
+		assert.deepStrictEqual(countedDecode(chunks(Buffer.from(unknownExtension), 1)).values, [expected]);
+	});
+
+	test('other unframeable values report the same error as one chunk', async () => {
 		const undefinedRecordId = [0x92, 0xd5, 0x72, 0x60, 0, 0x91, 0xa1, 0x61, 1, 0x60, 5];
 		const nonStringBundle = [0x92, 0xd6, 0x62, 0, 0, 0, 6, 0xc1, 1, 1, 2];
-		for (const bytes of [unknownExtension, undefinedRecordId, nonStringBundle].map(bytes => Buffer.from(bytes))) {
+		for (const bytes of [undefinedRecordId, nonStringBundle].map(bytes => Buffer.from(bytes))) {
 			let expected;
 			try { countedDecode([bytes]); } catch (error) { expected = error.message; }
 			assert.isString(expected);

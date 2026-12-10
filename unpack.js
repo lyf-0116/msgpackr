@@ -470,8 +470,10 @@ export function read() {
 							if (position >= srcEnd) throw endOfMessagePackError();
 							return extension(src.subarray(position, ++position));
 						}
-					} else
-						throw new Error('Unknown extension ' + value);
+					} else {
+						if (position >= srcEnd) throw endOfMessagePackError();
+						return skipUnknownExtension(value, 1);
+					}
 				}
 			case 0xd5:
 				// fixext 2
@@ -1023,7 +1025,18 @@ function readExt(length) {
 		});
 	}
 	else
-		throw new Error('Unknown extension type ' + type);
+		return skipUnknownExtension(type, length);
+}
+
+// Extension types this decoder does not know about are skipped, preserving the
+// framing of the surrounding message (forward compatibility with newer peers).
+// A truncated payload (including a missing type byte) still reports an
+// incomplete error so stream reassembly can wait for the rest of the message.
+function skipUnknownExtension(type, length) {
+	if (type === undefined || position + length > srcEnd)
+		throw endOfMessagePackError(position + length);
+	position += length;
+	return undefined;
 }
 
 var keyCache = new Array(4096);
@@ -1408,7 +1421,9 @@ export const _stream = {
 	extensionFollows(type, fixext1) {
 		let extension = currentExtensions[type];
 		if (!extension)
-			return -1;
+			// unknown extensions are skipped on unpack, so the scanner can frame past
+			// them like any zero-payload extension instead of invalidating the stream
+			return 0;
 		if (extension === builtinExtensions[type])
 			return type === 0x62 ? 2 : (type === 0x65 || type === 0x69 || type === 0x73 || type === 0x78) ? 1 : 0;
 		return fixext1 && extension.read ? 1 : 0;
